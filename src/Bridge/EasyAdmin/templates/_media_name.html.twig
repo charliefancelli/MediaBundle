@@ -1,0 +1,8 @@
+{#- The name of a media in the lists: its title when it has one, with its file name below, else its file name. -#}
+{%- set media_title = metadata is defined ? (metadata[media.path] ?? null)?.title : null -%}
+{%- if media_title -%}
+    <span class="{{ name_class }}__name" data-media-title>{{ media_title }}</span>
+    <span class="{{ name_class }}__filename" data-media-filename>{{ media.filename }}</span>
+{%- else -%}
+    <span class="{{ name_class }}__name">{{ media.filename }}</span>
+{%- endif -%}

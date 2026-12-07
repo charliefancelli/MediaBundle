@@ -24,7 +24,7 @@ Then enable the feature:
             enabled: true
             storage: doctrine # the default; or the id of your own service
             entity_manager: ~ # the default entity manager; or the name of another one
-            fields: [alt, caption, copyright, tags] # the default: the fields offered for edition
+            fields: [title, alt, caption, copyright, tags] # the default: the fields offered for edition
 
 - ``storage``: ``doctrine`` (the default), or the id of a service implementing ``MetadataStorageInterface`` - see `Custom storage`_.
 - ``entity_manager``: the name of the Doctrine entity manager that stores the metadata. It defaults to the default entity manager. See `Transactions`_.
@@ -51,15 +51,21 @@ Field            Role                                                           
 ================ ===================================================================== ==============
 ``library``      the name of the library of the media                                  64
 ``path``         the path of the media                                                 255
+``title``        the editorial title, plain text: what the media shows                 255
 ``alt``          the alternative text, plain text                                      500
 ``caption``      the caption, plain text                                               2000
 ``copyright``    the copyright, or credit, plain text                                  255
 ``tags``         a list of strings                                                     50 tags of 100
+``originalName`` the name of the file when it was uploaded                             255
+``uploadedBy``   the identifier of the user who uploaded the media                     180
+``uploadedAt``   when the media was uploaded
 ``createdAt``    when the row was created
 ``updatedAt``    when the row was last saved
 ================ ===================================================================== ==============
 
-A row only exists when at least one field is filled in: saving a ``MediaMetadata`` whose fields are all empty deletes its row. An empty ``alt``, ``caption`` or ``copyright`` is stored as ``null``.
+A row only exists when at least one field is filled in: saving a ``MediaMetadata`` whose fields are all empty deletes its row. An empty ``title``, ``alt``, ``caption`` or ``copyright`` is stored as ``null``.
+
+The upload facts (``originalName``, ``uploadedBy``, ``uploadedAt``) are not editorial fields: they are recorded with ``MediaMetadata::recordUpload()`` (the EasyAdmin bridge does it when a file is uploaded), they survive the renaming of the media, and ``MediaMetadata::copyFrom()`` never erases them with a copy which does not carry them.
 
 The tags are normalized: the whitespace is collapsed, the empty tags are dropped, and the duplicates are dropped too, regardless of their case (the first spelling is kept, and the order is preserved). The tags are stored in a table of their own, so that they can be searched and suggested with a plain SQL query.
 

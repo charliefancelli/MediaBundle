@@ -339,6 +339,12 @@
                         {{ include('@JoliMediaEasyAdmin/_preview.html.twig', { variation: 'joli_media_easy_admin_large', className: 'media-preview' }) }}
                     </dd>
                 </div>
+                {% if media_metadata is defined and media_metadata is not null and media_metadata.title is not null %}
+                    <div class="data-row">
+                        <dt>{{ 'media.metadata.title'|trans }}</dt>
+                        <dd data-media-title>{{ media_metadata.title }}</dd>
+                    </div>
+                {% endif %}
                 {% if media_tags is defined and media_tags|length > 0 %}
                     <div class="data-row">
                         <dt>{{ 'media.metadata.tags'|trans }}</dt>
@@ -347,6 +353,24 @@
                                 <a href="{{ joli_media_admin_url('explore', { }, { tag: media_tag }) }}" class="badge badge-secondary" data-joli-media-tag>{{ media_tag }}</a>
                             {% endfor %}
                         </dd>
+                    </div>
+                {% endif %}
+                {% if media_metadata is defined and media_metadata is not null and media_metadata.uploadedAt is not null %}
+                    {% if media_metadata.originalName is not null %}
+                        <div class="data-row">
+                            <dt>{{ 'media.metadata.original_name'|trans }}</dt>
+                            <dd data-media-original-name><code class="long-text-break">{{ media_metadata.originalName }}</code></dd>
+                        </div>
+                    {% endif %}
+                    {% if media_metadata.uploadedBy is not null %}
+                        <div class="data-row">
+                            <dt>{{ 'media.metadata.uploaded_by'|trans }}</dt>
+                            <dd data-media-uploaded-by>{{ media_metadata.uploadedBy }}</dd>
+                        </div>
+                    {% endif %}
+                    <div class="data-row">
+                        <dt>{{ 'media.metadata.uploaded_at'|trans }}</dt>
+                        <dd data-media-uploaded-at><time datetime="{{ media_metadata.uploadedAt|date('c') }}">{{ media_metadata.uploadedAt|date('Y-m-d H:i') }}</time></dd>
                     </div>
                 {% endif %}
                 <div class="data-row">

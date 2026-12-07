@@ -671,6 +671,7 @@ class MediaAdminController extends AbstractController
             'metadata_form' => $metadataEnabled ? $metadataForm?->createView() : null,
             'metadata_path_too_long' => $metadataPathTooLong,
             'metadata_tags' => $metadataTags,
+            'media_metadata' => $this->metadataProvider?->get($key, $this->getLibrary()->getName()),
             'media_tags' => $this->metadataProvider instanceof MetadataProvider && \in_array('tags', $this->metadataFields, true)
                 ? ($this->metadataProvider->get($key, $this->getLibrary()->getName())?->getTags() ?? [])
                 : [],

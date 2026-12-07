@@ -1263,6 +1263,53 @@ class MediaAdminControllerTest extends WebTestCase
             ->each(static fn (Crawler $node): string => (string) $node->attr('data-media-url')));
     }
 
+    public function testTheListShowsTheTitle(): void
+    {
+        $this->storeSearchMetadata(self::METADATA_PATH, 'Naïma Moutchou au CHU');
+
+        foreach (['explore', 'choose-file'] as $action) {
+            foreach (['grid', 'list'] as $viewMode) {
+                $this->setViewMode($viewMode);
+                $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/' . $action . '/sub/folder');
+                $this->assertResponseIsSuccessful();
+
+                $item = $crawler->filter('[data-media-title]');
+                $this->assertCount(1, $item, $action . ' ' . $viewMode);
+                $this->assertSame('Naïma Moutchou au CHU', trim($item->text()));
+                $this->assertSame('circle-pattern.png', trim($item->siblings()->filter('[data-media-filename]')->text()));
+            }
+        }
+
+        $this->setViewMode(null);
+    }
+
+    public function testTheShowPageShowsTheTitleAndTheUploadFacts(): void
+    {
+        $metadata = new MediaMetadata('default', self::METADATA_PATH);
+        $metadata->setTitle('Naïma Moutchou au CHU');
+        $metadata->recordUpload('WhatsApp Image 2026-12-02 at 10.32.14.png', 'jane@example.com', new \DateTimeImmutable('2026-12-07 10:32:00'));
+        $storage = static::getContainer()->get('test.joli_media.metadata.storage');
+        \assert($storage instanceof MetadataStorageInterface);
+        $storage->save($metadata);
+
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/show/' . self::METADATA_PATH);
+        $this->assertResponseIsSuccessful();
+
+        $this->assertSelectorTextContains('[data-media-title]', 'Naïma Moutchou au CHU');
+        $this->assertSelectorTextContains('[data-media-original-name]', 'WhatsApp Image 2026-12-02 at 10.32.14.png');
+        $this->assertSelectorTextContains('[data-media-uploaded-by]', 'jane@example.com');
+        $this->assertSelectorTextContains('[data-media-uploaded-at]', '2026-12-07 10:32');
+    }
+
+    public function testTheShowPageWithoutMetadataHasNoUploadFacts(): void
+    {
+        $this->client->request(Request::METHOD_GET, '/admin/media/show/' . self::METADATA_PATH);
+        $this->assertResponseIsSuccessful();
+
+        $this->assertSelectorNotExists('[data-media-title]');
+        $this->assertSelectorNotExists('[data-media-original-name]');
+    }
+
     public function testSearchResultsAreSorted(): void
     {
         // recursive listings are not sorted by the storage, the controller must

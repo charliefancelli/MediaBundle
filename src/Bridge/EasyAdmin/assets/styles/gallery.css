@@ -132,6 +132,20 @@
   }
 }
 
+.gallery-list-item__filename,
+.gallery-grid-item__filename {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted, #6c757d);
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gallery-grid-item__filename {
+  text-align: center;
+}
+
 .gallery-list-item__name {
   overflow: hidden;
   color: var(--gallery-list-item-name-color);

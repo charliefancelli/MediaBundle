@@ -141,3 +141,24 @@
 .uploader-preview-template {
   display: none;
 }
+
+.uploader-preview-title {
+  margin-top: 6px;
+  font-size: 13px;
+
+  .form-label {
+    display: block;
+    margin: 0;
+  }
+
+  .uploader-preview-title-state {
+    display: block;
+    min-height: 1.2em;
+    color: var(--text-muted, #6c757d);
+    font-size: 12px;
+  }
+
+  &[data-state="error"] .uploader-preview-title-state {
+    color: var(--color-danger, #dc3545);
+  }
+}
