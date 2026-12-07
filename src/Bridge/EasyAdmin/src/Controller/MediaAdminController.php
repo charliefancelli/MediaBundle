@@ -11,6 +11,7 @@ use JoliCode\MediaBundle\Bridge\EasyAdmin\Router\MediaAdminRouter;
 use JoliCode\MediaBundle\Bridge\Form\Type\CreateDirectoryType;
 use JoliCode\MediaBundle\Bridge\Form\Type\DeleteDirectoryType;
 use JoliCode\MediaBundle\Bridge\Form\Type\DeleteType;
+use JoliCode\MediaBundle\Bridge\Form\Type\MetadataTitleType;
 use JoliCode\MediaBundle\Bridge\Form\Type\MetadataType;
 use JoliCode\MediaBundle\Bridge\Form\Type\MoveType;
 use JoliCode\MediaBundle\Bridge\Form\Type\RenameDirectoryType;
@@ -23,6 +24,7 @@ use JoliCode\MediaBundle\Exception\MediaInUseException;
 use JoliCode\MediaBundle\Exception\UnprocessableMediaException;
 use JoliCode\MediaBundle\Library\Library;
 use JoliCode\MediaBundle\Library\LibraryContainer;
+use JoliCode\MediaBundle\Metadata\MetadataField;
 use JoliCode\MediaBundle\Metadata\MetadataManager;
 use JoliCode\MediaBundle\Metadata\MetadataProvider;
 use JoliCode\MediaBundle\Metadata\Model\MediaMetadata;
@@ -679,6 +681,48 @@ class MediaAdminController extends AbstractController
         ]));
     }
 
+    /**
+     * Gives a title to a media: posted by the uploader, right after the upload of the media.
+     */
+    #[Route(path: '/metadata-title', name: 'metadata_title', methods: [Request::METHOD_POST])]
+    #[AdminRoute(path: '/metadata-title', name: 'metadata_title', options: ['methods' => [Request::METHOD_POST]])]
+    public function metadataTitle(Request $request): JsonResponse
+    {
+        if (!$this->metadataProvider instanceof MetadataProvider || !$this->metadataManager instanceof MetadataManager || !\in_array(MetadataField::Title->value, $this->metadataFields, true)) {
+            throw $this->createNotFoundException('The title of the media is not enabled.');
+        }
+
+        $key = Resolver::normalizePath($request->request->all('metadata_title')['key'] ?? '');
+        $libraryName = $this->getLibrary()->getName();
+
+        // nothing is bound or read before the grant is checked
+        $this->denyAccessUnlessGranted(AdminAction::EDIT_METADATA, new AdminAction(libraryName: $libraryName, path: $key));
+
+        $form = $this->createMetadataTitleForm();
+        $form->handleRequest($request);
+
+        if (!$form->isSubmitted() || !$form->isValid()) {
+            return new JsonResponse(['error' => $this->translator->trans('media.metadata.title_failure', domain: 'JoliMediaEasyAdminBundle')], Response::HTTP_BAD_REQUEST);
+        }
+
+        if ('' === $key || !$this->getOriginalStorage()->has($key)) {
+            throw $this->createNotFoundException(\sprintf('The media "%s" does not exist.', $key));
+        }
+
+        $title = $form->get('title')->getData();
+        $metadata = new MediaMetadata($libraryName, $key);
+        $stored = $this->metadataProvider->get($key, $libraryName);
+
+        if ($stored instanceof MediaMetadata) {
+            $metadata->copyFrom($stored);
+        }
+
+        $metadata->setTitle(\is_string($title) ? $title : null);
+        $this->metadataManager->save($metadata);
+
+        return new JsonResponse(['title' => $metadata->getTitle()]);
+    }
+
     #[Route(path: '/upload', name: 'upload', methods: [Request::METHOD_POST])]
     #[AdminRoute(path: '/upload', name: 'upload', options: ['methods' => [Request::METHOD_POST]])]
     public function upload(Request $request): JsonResponse
@@ -711,6 +755,7 @@ class MediaAdminController extends AbstractController
             }
 
             $media = $storage->createMedia($key, $uploadedFile->getContent());
+            $this->recordUpload($media->getPath(), $filename);
 
             if (str_starts_with($media->getMimeType(), 'image/')) {
                 $adminVariation = $this->getLibrary()->getVariation('joli_media_easy_admin');
@@ -748,7 +793,7 @@ class MediaAdminController extends AbstractController
                     'mediaPreview' => $this->twig->render('@JoliMediaEasyAdmin/_as_image.html.twig', [
                         'media' => $media,
                     ]),
-                ]],
+                ] + $this->titleOffer($media->getPath())],
             ]);
         } catch (UnableToWriteFile) {
             $message = $this->translator->trans('media.upload.error.unable_to_write_file', [
@@ -1102,6 +1147,64 @@ class MediaAdminController extends AbstractController
         }
 
         return $form;
+    }
+
+    /**
+     * Records the facts of the upload (original name, user, date) in the metadata of the media. A failure never fails
+     * the upload: the file is stored already.
+     */
+    private function recordUpload(string $path, string $originalName): void
+    {
+        if (!$this->metadataProvider instanceof MetadataProvider || !$this->metadataManager instanceof MetadataManager) {
+            return;
+        }
+
+        try {
+            $libraryName = $this->getLibrary()->getName();
+            $metadata = new MediaMetadata($libraryName, $path);
+            $stored = $this->metadataProvider->get($path, $libraryName);
+
+            if ($stored instanceof MediaMetadata) {
+                $metadata->copyFrom($stored);
+            }
+
+            // the security bundle is optional: without it, the uploader is unknown
+            $uploadedBy = $this->container->has('security.token_storage') ? $this->getUser()?->getUserIdentifier() : null;
+            $metadata->recordUpload($originalName, $uploadedBy, new \DateTimeImmutable());
+            $this->metadataManager->save($metadata);
+        } catch (\Throwable $e) {
+            $this->logger?->error('Unable to record the upload of the media "{media}".', ['media' => $path, 'exception' => $e]);
+        }
+    }
+
+    /**
+     * What the uploader needs to give a title to the uploaded media, when the user may do it.
+     *
+     * @return array{titleUrl?: string, titleToken?: string}
+     */
+    private function titleOffer(string $path): array
+    {
+        $titleEnabled = $this->metadataProvider instanceof MetadataProvider
+            && $this->metadataManager instanceof MetadataManager
+            && \in_array(MetadataField::Title->value, $this->metadataFields, true)
+            && $this->isActionGranted(AdminAction::EDIT_METADATA, new AdminAction(libraryName: $this->getLibrary()->getName(), path: $path));
+
+        if (!$titleEnabled) {
+            return [];
+        }
+
+        $token = $this->createMetadataTitleForm()->createView()->children['_token']->vars['value'] ?? null;
+
+        return \is_string($token)
+            ? ['titleUrl' => $this->mediaAdminRouter->generateUrl('metadataTitle'), 'titleToken' => $token]
+            : [];
+    }
+
+    private function createMetadataTitleForm(): FormInterface
+    {
+        return $this->formFactory->createNamed('metadata_title', MetadataTitleType::class, null, [
+            'method' => Request::METHOD_POST,
+        ]);
     }
 
     private function createUploadForm(?string $path = null): FormInterface

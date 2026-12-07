@@ -38,6 +38,7 @@ readonly class MediaAdminRouter
         'delete' => 'joli_media_easy_admin_delete',
         'deleteDirectory' => 'joli_media_easy_admin_delete_directory',
         'explore' => 'joli_media_easy_admin_explore',
+        'metadataTitle' => 'joli_media_easy_admin_metadata_title',
         'move' => 'joli_media_easy_admin_move',
         'regenerateVariation' => 'joli_media_easy_admin_regenerate_variation',
         'renameDirectory' => 'joli_media_easy_admin_rename_directory',

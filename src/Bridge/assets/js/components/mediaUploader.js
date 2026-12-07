@@ -1,8 +1,9 @@
 import { Uploader } from '../uploader';
+import offerTitle from './mediaTitle';
 
 // Wires the upload form of the media library: the options rendered by the
 // server win over the defaults, and each successful upload turns its preview
-// into a link to the freshly created media.
+// into a link to the freshly created media, and offers to give it a title.
 const addUploader = (element = null) => {
   const uploader = element ?? document.querySelector('[data-component=uploader]');
 
@@ -41,6 +42,8 @@ const addUploader = (element = null) => {
         file.previewElement.querySelector('[data-upload-thumbnail]')?.remove();
         linkElement.innerHTML = fileInfo.mediaPreview;
       }
+
+      offerTitle(file.previewElement, fileInfo);
 
       document.dispatchEvent(new CustomEvent('media-uploaded', { detail: { folder: fileInfo.mediaFolder } }));
     },

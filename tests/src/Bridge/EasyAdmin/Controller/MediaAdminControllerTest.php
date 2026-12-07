@@ -54,6 +54,11 @@ class MediaAdminControllerTest extends WebTestCase
 
     private EntityRepository $pageRepository;
 
+    /**
+     * @var list<string>
+     */
+    private array $uploadedPaths = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -78,8 +83,15 @@ class MediaAdminControllerTest extends WebTestCase
 
         $storage = static::getContainer()->get('test.joli_media.metadata.storage');
         \assert($storage instanceof MetadataStorageInterface);
-        foreach ([self::METADATA_PATH, self::OTHER_PATH, self::LONG_PATH] as $path) {
+        foreach ([self::METADATA_PATH, self::OTHER_PATH, self::LONG_PATH, ...$this->uploadedPaths] as $path) {
             $storage->delete('default', $path);
+        }
+
+        $originalStorage = $this->service('joli_media.library_container', LibraryContainer::class)->getDefault()->getOriginalStorage();
+        foreach ($this->uploadedPaths as $path) {
+            if ($originalStorage->has($path)) {
+                $originalStorage->delete($path);
+            }
         }
 
         StaticMediaUsageProvider::reset();
@@ -850,6 +862,111 @@ class MediaAdminControllerTest extends WebTestCase
         $this->assertSame('default.pdf', $page->getMediaDefault()->getPath());
     }
 
+    public function testUploadRecordsTheOriginalNameAndTheUploader(): void
+    {
+        $response = $this->uploadFile('sub/folder', 'WhatsApp Image 2026-12-02 at 10.32.14.png');
+
+        $path = 'sub/folder/WhatsApp Image 2026-12-02 at 10.32.14.png';
+        $this->uploadedPaths[] = $path;
+        $this->assertSame($path, $response['mediaUrl']);
+
+        $provider = static::getContainer()->get('joli_media.metadata.provider');
+        \assert($provider instanceof MetadataProvider);
+        $provider->reset();
+        $metadata = $provider->get($path, 'default');
+
+        $this->assertSame('WhatsApp Image 2026-12-02 at 10.32.14.png', $metadata?->getOriginalName());
+        $this->assertInstanceOf(\DateTimeImmutable::class, $metadata->getUploadedAt());
+        $this->assertNull($metadata->getTitle());
+    }
+
+    public function testTheUploaderPreviewCarriesTheTitleField(): void
+    {
+        $this->client->request(Request::METHOD_GET, '/admin/media/explore');
+
+        $this->assertSelectorExists('[data-component="uploader-preview-template"] [data-upload-title][hidden] input[data-upload-title-input][maxlength="255"]');
+    }
+
+    public function testUploadOffersTheTitleOnlyWithTheGrant(): void
+    {
+        $response = $this->uploadFile('sub/folder', 'title-offered.png');
+        $this->uploadedPaths[] = 'sub/folder/title-offered.png';
+        $this->assertStringEndsWith('/admin/media/metadata-title', $response['titleUrl']);
+        $this->assertNotEmpty($response['titleToken']);
+
+        TestMediaVoter::$denyEditMetadata = true;
+        $response = $this->uploadFile('sub/folder', 'title-refused.png');
+        $this->uploadedPaths[] = 'sub/folder/title-refused.png';
+        $this->assertArrayNotHasKey('titleUrl', $response);
+        $this->assertArrayNotHasKey('titleToken', $response);
+    }
+
+    public function testTheTitleIsSavedFromTheUploader(): void
+    {
+        $response = $this->uploadFile('sub/folder', 'to-be-titled.png');
+        $path = 'sub/folder/to-be-titled.png';
+        $this->uploadedPaths[] = $path;
+
+        $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
+            'key' => $path,
+            'title' => '  Naïma Moutchou lors de sa visite au CHU  ',
+            '_token' => $response['titleToken'],
+        ]]);
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame(['title' => 'Naïma Moutchou lors de sa visite au CHU'], json_decode((string) $this->client->getResponse()->getContent(), true));
+
+        $provider = static::getContainer()->get('joli_media.metadata.provider');
+        \assert($provider instanceof MetadataProvider);
+        $provider->reset();
+        $metadata = $provider->get($path, 'default');
+        $this->assertSame('Naïma Moutchou lors de sa visite au CHU', $metadata?->getTitle());
+        $this->assertSame('to-be-titled.png', $metadata->getOriginalName());
+    }
+
+    public function testTheTitleRouteRefusesAnInvalidToken(): void
+    {
+        $response = $this->uploadFile('sub/folder', 'bad-token.png');
+        $path = 'sub/folder/bad-token.png';
+        $this->uploadedPaths[] = $path;
+
+        $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
+            'key' => $path,
+            'title' => 'A title',
+            '_token' => 'invalid',
+        ]]);
+        $this->assertResponseStatusCodeSame(400);
+
+        $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
+            'key' => $path,
+            'title' => str_repeat('a', MediaMetadata::TITLE_MAX_LENGTH + 1),
+            '_token' => $response['titleToken'],
+        ]]);
+        $this->assertResponseStatusCodeSame(400);
+
+        $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
+            'key' => 'sub/folder/missing.png',
+            'title' => 'A title',
+            '_token' => $response['titleToken'],
+        ]]);
+        $this->assertResponseStatusCodeSame(404);
+    }
+
+    public function testTheTitleRouteRequiresTheGrant(): void
+    {
+        $response = $this->uploadFile('sub/folder', 'no-grant.png');
+        $path = 'sub/folder/no-grant.png';
+        $this->uploadedPaths[] = $path;
+
+        TestMediaVoter::$denyEditMetadata = true;
+        $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
+            'key' => $path,
+            'title' => 'A title',
+            '_token' => $response['titleToken'],
+        ]]);
+        $this->assertResponseStatusCodeSame(403);
+    }
+
     public function testUploadAtRoot(): void
     {
         // test upload at the root of the media library
@@ -1256,6 +1373,28 @@ class MediaAdminControllerTest extends WebTestCase
         return $crawler->filter('ul.gallery-grid--files .gallery-grid-item__link')
             ->each(static fn (Crawler $node): string => (string) $node->attr('data-media-url'))
         ;
+    }
+
+    /**
+     * @return array<string, mixed> the uploaded file, as described by the JSON response
+     */
+    private function uploadFile(string $directory, string $name): array
+    {
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/explore/' . $directory);
+        $form = $crawler->filter('form[name="upload"]')->form();
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'upload-test');
+        copy(__DIR__ . '/../../../../fixtures/circle-pattern.png', $tmpFile);
+
+        $this->client->request($form->getMethod(), $form->getUri(), $form->getPhpValues(), [
+            'upload' => ['file' => new UploadedFile($tmpFile, $name, 'image/png', null, true)],
+        ]);
+        $this->assertResponseIsSuccessful();
+
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true);
+        \assert(\is_array($response) && \is_array($response['files'][0] ?? null));
+
+        return $response['files'][0];
     }
 
     private function setViewMode(?string $mode): void
