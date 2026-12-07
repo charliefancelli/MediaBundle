@@ -471,6 +471,37 @@ class DoctrineMetadataStorageTest extends WebTestCase
         $this->assertSame(0, $this->countTags());
     }
 
+    public function testSavingADetachedCopyMergesTheTitleAndTheUploadFacts(): void
+    {
+        $stored = new MediaMetadata('default', 'a.png');
+        $stored->recordUpload('IMG_4587.jpg', 'jane@example.com', new \DateTimeImmutable('2026-12-07 10:00:00'));
+        $this->storage->save($stored);
+        $this->entityManager->clear();
+
+        $copy = new MediaMetadata('default', 'a.png');
+        $copy->copyFrom($stored);
+        $copy->setTitle('A title');
+        $this->storage->save($copy);
+
+        $this->entityManager->clear();
+        $found = $this->storage->get('default', 'a.png');
+        $this->assertNotNull($found);
+        $this->assertSame('A title', $found->getTitle());
+        $this->assertSame('IMG_4587.jpg', $found->getOriginalName());
+
+        // a new instance without upload facts keeps the stored ones
+        $new = new MediaMetadata('default', 'a.png');
+        $new->setTitle('Another title');
+        $this->storage->save($new);
+
+        $this->entityManager->clear();
+        $found = $this->storage->get('default', 'a.png');
+        $this->assertNotNull($found);
+        $this->assertSame('Another title', $found->getTitle());
+        $this->assertSame('IMG_4587.jpg', $found->getOriginalName());
+        $this->assertSame('jane@example.com', $found->getUploadedBy());
+    }
+
     public function testAFailedFlushDetachesTheStoredInstance(): void
     {
         $this->store('default', 'a.png', 'A', ['one', 'two']);

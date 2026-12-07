@@ -1027,7 +1027,7 @@ class MediaAdminController extends AbstractController
         $copy = new MediaMetadata($libraryName, $path);
 
         if ($stored instanceof MediaMetadata) {
-            $this->copyMetadata($stored, $copy);
+            $copy->copyFrom($stored);
         }
 
         return $this->formFactory->create(MetadataType::class, $copy, [
@@ -1036,14 +1036,6 @@ class MediaAdminController extends AbstractController
             'translation_domain' => $this->config->getTranslationDomain(),
             'fields' => $this->metadataFields,
         ]);
-    }
-
-    private function copyMetadata(MediaMetadata $from, MediaMetadata $to): void
-    {
-        $to->setAlt($from->getAlt());
-        $to->setCaption($from->getCaption());
-        $to->setCopyright($from->getCopyright());
-        $to->setTags($from->getTags());
     }
 
     private function createMoveFileForm(?string $path = null): FormInterface

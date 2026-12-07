@@ -28,6 +28,12 @@ class MediaMetadata
 
     public const TAG_MAX_LENGTH = 100;
 
+    public const TITLE_MAX_LENGTH = 255;
+
+    public const ORIGINAL_NAME_MAX_LENGTH = 255;
+
+    public const UPLOADED_BY_MAX_LENGTH = 180;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column(type: Types::INTEGER)]
@@ -38,6 +44,10 @@ class MediaMetadata
 
     #[ORM\Column(type: Types::STRING, length: self::PATH_MAX_LENGTH)]
     private string $path;
+
+    #[ORM\Column(type: Types::STRING, length: self::TITLE_MAX_LENGTH, nullable: true)]
+    #[Assert\Length(max: self::TITLE_MAX_LENGTH)]
+    private ?string $title = null;
 
     #[ORM\Column(type: Types::STRING, length: self::ALT_MAX_LENGTH, nullable: true)]
     #[Assert\Length(max: self::ALT_MAX_LENGTH)]
@@ -59,6 +69,21 @@ class MediaMetadata
     #[Assert\Count(max: self::MAX_TAGS)]
     #[Assert\Valid]
     private Collection $tags;
+
+    /**
+     * The name of the file when it was uploaded: the media may be renamed since.
+     */
+    #[ORM\Column(type: Types::STRING, length: self::ORIGINAL_NAME_MAX_LENGTH, nullable: true)]
+    private ?string $originalName = null;
+
+    /**
+     * The identifier of the user who uploaded the media.
+     */
+    #[ORM\Column(type: Types::STRING, length: self::UPLOADED_BY_MAX_LENGTH, nullable: true)]
+    private ?string $uploadedBy = null;
+
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $uploadedAt = null;
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $createdAt;
@@ -98,6 +123,64 @@ class MediaMetadata
     public function getPath(): string
     {
         return $this->path;
+    }
+
+    public function getTitle(): ?string
+    {
+        return $this->title;
+    }
+
+    public function setTitle(?string $title): void
+    {
+        $this->title = $this->normalizeText($title);
+        $this->touch();
+    }
+
+    public function getOriginalName(): ?string
+    {
+        return $this->originalName;
+    }
+
+    public function getUploadedBy(): ?string
+    {
+        return $this->uploadedBy;
+    }
+
+    public function getUploadedAt(): ?\DateTimeImmutable
+    {
+        return $this->uploadedAt;
+    }
+
+    /**
+     * Records the facts of the upload, which are not editorial: the editorial fields are left untouched.
+     */
+    public function recordUpload(string $originalName, ?string $uploadedBy, \DateTimeImmutable $uploadedAt): void
+    {
+        $this->originalName = $this->truncate($originalName, self::ORIGINAL_NAME_MAX_LENGTH);
+        $this->uploadedBy = null === $uploadedBy ? null : $this->truncate($uploadedBy, self::UPLOADED_BY_MAX_LENGTH);
+        $this->uploadedAt = $uploadedAt;
+        $this->touch();
+    }
+
+    /**
+     * Copies the editorial fields of the given metadata, and its upload facts when it has some: the facts are never
+     * erased by a copy which does not carry them.
+     */
+    public function copyFrom(self $from): void
+    {
+        $this->title = $from->title;
+        $this->alt = $from->alt;
+        $this->caption = $from->caption;
+        $this->copyright = $from->copyright;
+        $this->setTags($from->getTags());
+
+        if (null !== $from->uploadedAt) {
+            $this->originalName = $from->originalName;
+            $this->uploadedBy = $from->uploadedBy;
+            $this->uploadedAt = $from->uploadedAt;
+        }
+
+        $this->touch();
     }
 
     public function getAlt(): ?string
@@ -197,7 +280,14 @@ class MediaMetadata
 
     public function isEmpty(): bool
     {
-        return null === $this->alt && null === $this->caption && null === $this->copyright && $this->tags->isEmpty();
+        return null === $this->title
+            && null === $this->alt
+            && null === $this->caption
+            && null === $this->copyright
+            && $this->tags->isEmpty()
+            && null === $this->originalName
+            && null === $this->uploadedBy
+            && null === $this->uploadedAt;
     }
 
     private function normalizeText(?string $text): ?string
@@ -209,6 +299,11 @@ class MediaMetadata
         $text = trim($text);
 
         return '' === $text ? null : $text;
+    }
+
+    private function truncate(string $text, int $maxLength): ?string
+    {
+        return $this->normalizeText(mb_substr($text, 0, $maxLength));
     }
 
     private function touch(): void

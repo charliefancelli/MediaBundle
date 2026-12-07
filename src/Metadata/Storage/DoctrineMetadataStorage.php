@@ -86,10 +86,7 @@ readonly class DoctrineMetadataStorage implements MetadataStorageInterface
 
         if (!$metadata->isEmpty()) {
             if ($stored instanceof MediaMetadata && $stored !== $metadata) {
-                $stored->setAlt($metadata->getAlt());
-                $stored->setCaption($metadata->getCaption());
-                $stored->setCopyright($metadata->getCopyright());
-                $stored->setTags($metadata->getTags());
+                $stored->copyFrom($metadata);
                 $metadata = $stored;
             }
 

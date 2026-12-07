@@ -67,6 +67,20 @@ class MediaMetadataPersistenceTest extends KernelTestCase
         $this->assertSame($sportId, $this->tagIds($metadata)['sport']);
     }
 
+    public function testTitleAndUploadFactsArePersisted(): void
+    {
+        $metadata = $this->createMetadata([]);
+        $metadata->setTitle('Naïma Moutchou lors de sa visite au CHU de Guadeloupe');
+        $metadata->recordUpload('WhatsApp Image 2026-12-02 at 10.32.14.jpeg', 'jane@example.com', new \DateTimeImmutable('2026-12-07 10:32:00'));
+        $this->em->flush();
+
+        $metadata = $this->reload();
+        $this->assertSame('Naïma Moutchou lors de sa visite au CHU de Guadeloupe', $metadata->getTitle());
+        $this->assertSame('WhatsApp Image 2026-12-02 at 10.32.14.jpeg', $metadata->getOriginalName());
+        $this->assertSame('jane@example.com', $metadata->getUploadedBy());
+        $this->assertSame('2026-12-07 10:32:00', $metadata->getUploadedAt()?->format('Y-m-d H:i:s'));
+    }
+
     protected static function getKernelClass(): string
     {
         return Kernel::class;

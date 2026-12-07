@@ -135,6 +135,41 @@ class MediaAdminControllerTest extends WebTestCase
         $this->assertSame(['one', 'two', 'three'], $metadata->getTags());
     }
 
+    public function testSavingTheTitle(): void
+    {
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/show/' . self::METADATA_PATH);
+        $this->assertSame('metadata[title]', $crawler->filter('#tab-metadata form [name^="metadata["]')->first()->attr('name'));
+
+        $form = $crawler->filter('#tab-metadata form')->selectButton('Save the metadata')->form([
+            'metadata[title]' => 'Naïma Moutchou lors de sa visite au CHU de Guadeloupe',
+        ]);
+        $this->client->submit($form);
+
+        $this->assertResponseRedirects('/admin/media/show/' . self::METADATA_PATH . '?_tab=3');
+        $this->assertSame('Naïma Moutchou lors de sa visite au CHU de Guadeloupe', $this->getMetadata()?->getTitle());
+    }
+
+    public function testEmptyingTheEditorialFieldsKeepsTheUploadFacts(): void
+    {
+        $metadata = new MediaMetadata('default', self::METADATA_PATH);
+        $metadata->recordUpload('IMG_4587.jpg', 'jane', new \DateTimeImmutable());
+        $metadata->setTitle('A title');
+        $storage = static::getContainer()->get('test.joli_media.metadata.storage');
+        \assert($storage instanceof MetadataStorageInterface);
+        $storage->save($metadata);
+
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/show/' . self::METADATA_PATH);
+        $form = $crawler->filter('#tab-metadata form')->selectButton('Save the metadata')->form([
+            'metadata[title]' => '',
+        ]);
+        $this->client->submit($form);
+
+        $this->assertResponseRedirects('/admin/media/show/' . self::METADATA_PATH . '?_tab=3');
+        $metadata = $this->getMetadata();
+        $this->assertNull($metadata?->getTitle());
+        $this->assertSame('IMG_4587.jpg', $metadata?->getOriginalName());
+    }
+
     public function testEmptyingEveryFieldDeletesTheMetadata(): void
     {
         $this->saveMetadata('Alt', 'Caption', 'Copyright', ['one']);

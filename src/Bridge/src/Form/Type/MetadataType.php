@@ -21,6 +21,15 @@ class MetadataType extends AbstractType
     {
         $fields = $options['fields'];
 
+        if (\in_array(MetadataField::Title->value, $fields, true)) {
+            $builder->add('title', TextType::class, [
+                'required' => false,
+                'label' => 'media.metadata.title',
+                'help' => 'media.metadata.title_help',
+                'attr' => ['class' => 'form-control', 'maxlength' => MediaMetadata::TITLE_MAX_LENGTH],
+            ]);
+        }
+
         if (\in_array(MetadataField::Alt->value, $fields, true)) {
             $builder->add('alt', TextType::class, [
                 'required' => false,
