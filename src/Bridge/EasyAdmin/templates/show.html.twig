@@ -5,7 +5,7 @@
 {% block body_class 'ea-detail' %}
 
 {% block content_title %}
-    {{ file|joli_media_admin_basename }}
+    {{ media_metadata.title ?? file|joli_media_admin_basename }}
 {% endblock %}
 
 {% block content_footer_wrapper '' %}

@@ -1296,6 +1296,7 @@ class MediaAdminControllerTest extends WebTestCase
         $this->assertResponseIsSuccessful();
 
         $this->assertSelectorTextContains('[data-media-title]', 'Naïma Moutchou au CHU');
+        $this->assertSelectorTextContains('h1', 'Naïma Moutchou au CHU');
         $this->assertSelectorTextContains('[data-media-original-name]', 'WhatsApp Image 2026-12-02 at 10.32.14.png');
         $this->assertSelectorTextContains('[data-media-uploaded-by]', 'jane@example.com');
         $this->assertSelectorTextContains('[data-media-uploaded-at]', '2026-12-07 10:32');

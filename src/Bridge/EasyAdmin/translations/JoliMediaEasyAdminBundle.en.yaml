@@ -74,6 +74,7 @@ media:
         title: 'Title'
         title_failure: 'The title could not be saved'
         title_help: 'What lets you find the media again: who, what, where.'
+        title_placeholder: 'Who, what, where?'
         title_saved: 'Title saved'
         uploaded_at: 'Uploaded on'
         uploaded_by: 'Uploaded by'

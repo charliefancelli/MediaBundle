@@ -99,6 +99,7 @@ return static function (ContainerConfigurator $container): void {
             '$metadataFields' => param('joli_media.metadata.fields'),
             '$logger' => service('logger')->ignoreOnInvalid(),
             '$usageFinder' => service('joli_media.usage_finder')->ignoreOnInvalid(),
+            '$tokenStorage' => service('security.token_storage')->ignoreOnInvalid(),
         ])
         ->call('setContainer', [service('service_container')])
         ->tag('controller.service_arguments')

@@ -51,6 +51,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
@@ -95,6 +96,7 @@ class MediaAdminController extends AbstractController
         private readonly array $metadataFields = [],
         private readonly ?LoggerInterface $logger = null,
         private readonly ?MediaUsageFinder $usageFinder = null,
+        private readonly ?TokenStorageInterface $tokenStorage = null,
     ) {
     }
 
@@ -1170,7 +1172,7 @@ class MediaAdminController extends AbstractController
             }
 
             // the security bundle is optional: without it, the uploader is unknown
-            $uploadedBy = $this->container->has('security.token_storage') ? $this->getUser()?->getUserIdentifier() : null;
+            $uploadedBy = $this->tokenStorage?->getToken()?->getUser()?->getUserIdentifier();
             $metadata->recordUpload($originalName, $uploadedBy, new \DateTimeImmutable());
             $this->metadataManager->save($metadata);
         } catch (\Throwable $e) {
