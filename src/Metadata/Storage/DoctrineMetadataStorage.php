@@ -230,6 +230,42 @@ readonly class DoctrineMetadataStorage implements MetadataStorageInterface
         return array_column($rows, 'path');
     }
 
+    /**
+     * One query, without hydrating the entities.
+     */
+    #[\Override]
+    public function listSearchable(string $library): array
+    {
+        /** @var list<array{path: string, title: ?string, alt: ?string, caption: ?string, copyright: ?string, originalName: ?string, tag: ?string}> $rows */
+        $rows = $this->getEntityManager()
+            ->createQuery('SELECT m.path AS path, m.title AS title, m.alt AS alt, m.caption AS caption, m.copyright AS copyright, m.originalName AS originalName, t.name AS tag FROM ' . MediaMetadata::class . ' m LEFT JOIN m.tags t WHERE m.library = :library ORDER BY m.path ASC, t.position ASC')
+            ->setParameter('library', $library)
+            ->getArrayResult()
+        ;
+
+        /** @var array<string, array{title: ?string, parts: list<string>}> $entries */
+        $entries = [];
+
+        foreach ($rows as $row) {
+            $entries[$row['path']] ??= [
+                'title' => $row['title'],
+                'parts' => array_values(array_filter([$row['alt'], $row['caption'], $row['copyright'], $row['originalName']], static fn (?string $text): bool => null !== $text)),
+            ];
+
+            if (null !== $row['tag']) {
+                $entries[$row['path']]['parts'][] = $row['tag'];
+            }
+        }
+
+        $searchable = [];
+
+        foreach ($entries as $path => $entry) {
+            $searchable[$path] = ['title' => $entry['title'], 'text' => implode(' ', $entry['parts'])];
+        }
+
+        return $searchable;
+    }
+
     private function getEntityManager(): EntityManagerInterface
     {
         $entityManager = $this->managerRegistry->getManager($this->entityManagerName);

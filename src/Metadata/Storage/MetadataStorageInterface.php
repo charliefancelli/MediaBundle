@@ -57,4 +57,12 @@ interface MetadataStorageInterface
      * @return list<string>
      */
     public function findPathsByTag(string $library, string $tag): array;
+
+    /**
+     * What a search of the media library looks into, for every media of the library which has metadata: its title,
+     * and the rest of its text (alternative text, caption, copyright, tags and original file name).
+     *
+     * @return array<string, array{title: ?string, text: string}> indexed by path
+     */
+    public function listSearchable(string $library): array;
 }

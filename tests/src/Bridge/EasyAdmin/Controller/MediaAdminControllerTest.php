@@ -1095,6 +1095,57 @@ class MediaAdminControllerTest extends WebTestCase
         $this->assertSelectorCount(0, 'ul.gallery-grid--files .gallery-grid-item');
     }
 
+    public function testSearchFindsAMediaByItsTitle(): void
+    {
+        $this->storeSearchMetadata(self::METADATA_PATH, 'Naïma Moutchou lors de sa visite au CHU de Guadeloupe');
+
+        $this->assertSame([self::METADATA_PATH], $this->searchFiles('moutchou chu'));
+        $this->assertSame([self::METADATA_PATH], $this->searchFiles('Guadeloupe'));
+    }
+
+    public function testSearchCombinesTitleAndOtherMetadata(): void
+    {
+        $this->storeSearchMetadata(self::METADATA_PATH, 'Naïma Moutchou au CHU', 'Les Abymes');
+
+        $this->assertSame([self::METADATA_PATH], $this->searchFiles('Moutchou Abymes'));
+        $this->assertSame([], $this->searchFiles('Moutchou Martinique'));
+    }
+
+    public function testSearchRanksTitleMatchesFirst(): void
+    {
+        $this->storeSearchMetadata(self::OTHER_PATH, 'A circle of friends');
+
+        $files = $this->searchFiles('circle');
+
+        $this->assertSame(self::OTHER_PATH, $files[0]);
+        $this->assertContains(self::METADATA_PATH, $files);
+    }
+
+    public function testSearchStillMatchesThePathOfAMediaWithoutMetadata(): void
+    {
+        $this->storeSearchMetadata(self::METADATA_PATH, 'Something else');
+
+        $this->assertSame(['sub/folder/deep/test.txt'], $this->searchFiles('deep'));
+    }
+
+    public function testSearchIsAccentAndCaseInsensitive(): void
+    {
+        $this->storeSearchMetadata(self::METADATA_PATH, 'L’Hôpital de Pointe-à-Pitre');
+
+        $this->assertSame([self::METADATA_PATH], $this->searchFiles('HOPITAL pointe a pitre'));
+        $this->assertSame([self::METADATA_PATH], $this->searchFiles("l'hôpital"));
+    }
+
+    public function testSearchWithinATagLooksIntoTheMetadata(): void
+    {
+        $this->storeSearchMetadata(self::METADATA_PATH, 'Naïma Moutchou', null, ['sport']);
+
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/choose-file?tag=sport&query=moutchou');
+        $this->assertResponseIsSuccessful();
+        $this->assertSame([self::METADATA_PATH], $crawler->filter('ul.gallery-grid--files .gallery-grid-item__link')
+            ->each(static fn (Crawler $node): string => (string) $node->attr('data-media-url')));
+    }
+
     public function testSearchResultsAreSorted(): void
     {
         // recursive listings are not sorted by the storage, the controller must
@@ -1177,6 +1228,34 @@ class MediaAdminControllerTest extends WebTestCase
         $storage = static::getContainer()->get('test.joli_media.metadata.storage');
         \assert($storage instanceof MetadataStorageInterface);
         $storage->save($metadata);
+    }
+
+    /**
+     * @param list<string> $tags
+     */
+    private function storeSearchMetadata(string $path, string $title, ?string $caption = null, array $tags = []): void
+    {
+        $metadata = new MediaMetadata('default', $path);
+        $metadata->setTitle($title);
+        $metadata->setCaption($caption);
+        $metadata->setTags($tags);
+
+        $storage = static::getContainer()->get('test.joli_media.metadata.storage');
+        \assert($storage instanceof MetadataStorageInterface);
+        $storage->save($metadata);
+    }
+
+    /**
+     * @return list<string> the paths of the media found, in their order
+     */
+    private function searchFiles(string $query): array
+    {
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/choose-file?' . http_build_query(['query' => $query]));
+        $this->assertResponseIsSuccessful();
+
+        return $crawler->filter('ul.gallery-grid--files .gallery-grid-item__link')
+            ->each(static fn (Crawler $node): string => (string) $node->attr('data-media-url'))
+        ;
     }
 
     private function setViewMode(?string $mode): void

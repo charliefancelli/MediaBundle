@@ -26,6 +26,7 @@ use JoliCode\MediaBundle\Library\LibraryContainer;
 use JoliCode\MediaBundle\Metadata\MetadataManager;
 use JoliCode\MediaBundle\Metadata\MetadataProvider;
 use JoliCode\MediaBundle\Metadata\Model\MediaMetadata;
+use JoliCode\MediaBundle\Metadata\Search\MediaSearchQuery;
 use JoliCode\MediaBundle\Metadata\Storage\MetadataStorageInterface;
 use JoliCode\MediaBundle\Model\Media;
 use JoliCode\MediaBundle\Model\MediaVariation;
@@ -821,7 +822,8 @@ class MediaAdminController extends AbstractController
         $searchValue = 'chooseDirectory' !== $action
             ? $request->query->getString('query', '')
             : '';
-        $hasSearch = '' !== $searchValue;
+        $searchQuery = new MediaSearchQuery($searchValue);
+        $hasSearch = !$searchQuery->isEmpty();
 
         // the media picker of a TextEditorField asks for the markup of a given
         // variation, so that picking a media inserts this variation in the editor
@@ -843,7 +845,7 @@ class MediaAdminController extends AbstractController
 
             $dirFilter = null;
             if ($hasSearch) {
-                $dirFilter = static fn (string $directory): bool => str_contains(strtolower($directory), strtolower($searchValue));
+                $dirFilter = static fn (string $directory): bool => $searchQuery->matches($directory, null);
             }
 
             // a tag only applies to the media, the directories are not listed when filtering by tag
@@ -870,22 +872,31 @@ class MediaAdminController extends AbstractController
             default => 'explore',
         };
 
+        // a search looks into the metadata too: they are read once for the whole library
+        $searchable = $hasSearch && $this->metadataStorage instanceof MetadataStorageInterface
+            ? $this->metadataStorage->listSearchable($this->getLibrary()->getName())
+            : [];
+        $searchFilter = static fn (Media $media): bool => $searchQuery->matches($media->getPath(), $searchable[$media->getPath()] ?? null);
+
         // recursive listings are not sorted by default and depend on the storage
-        // adapter's traversal order, which would make pagination unstable
-        $mediaSort = static fn (Media $a, Media $b): int => strtolower($a->getPath()) <=> strtolower($b->getPath());
+        // adapter's traversal order, which would make pagination unstable; the
+        // results of a search come by relevance first (the title weighs the most)
+        $scores = [];
+        $score = static function (Media $media) use ($searchQuery, $searchable, &$scores): int {
+            return $scores[$media->getPath()] ??= $searchQuery->score($media->getPath(), $searchable[$media->getPath()] ?? null);
+        };
+        $mediaSort = static fn (Media $a, Media $b): int => [$score($b), strtolower($a->getPath())] <=> [$score($a), strtolower($b->getPath())];
 
         try {
             if ($hasTag) {
-                $paginatedMedias = $this->paginateTaggedMedias($tag, $currentKey, $searchValue, $request->query->getInt('page', 1), $mediaSort);
+                $paginatedMedias = $this->paginateTaggedMedias($tag, $currentKey, $hasSearch ? $searchFilter : null, $request->query->getInt('page', 1), $mediaSort);
             } else {
                 $paginatedMedias = $this->getOriginalStorage()->listMediasPaginated(
                     $currentKey,
                     recursive: $hasSearch,
                     page: $request->query->getInt('page', 1),
                     perPage: $this->config->getPaginationSize(),
-                    filter: $hasSearch
-                        ? static fn (Media $media): bool => str_contains(strtolower($media->getPath()), strtolower($searchValue))
-                        : null,
+                    filter: $hasSearch ? $searchFilter : null,
                     sort: $hasSearch ? $mediaSort : null,
                 );
             }
@@ -928,9 +939,12 @@ class MediaAdminController extends AbstractController
      * Lists the medias of the library which carry the tag, below the given directory,
      * without listing the storage: only the tagged paths are looked at.
      *
+     * @param (callable(Media): bool)|null $filter
+     * @param callable(Media, Media): int  $sort
+     *
      * @return array{items: array<Media>, total: int, page: int, perPage: int, totalPages: int}
      */
-    private function paginateTaggedMedias(string $tag, string $currentKey, string $searchValue, int $page, callable $sort): array
+    private function paginateTaggedMedias(string $tag, string $currentKey, ?callable $filter, int $page, callable $sort): array
     {
         $prefix = '' === $currentKey || '.' === $currentKey ? '' : $currentKey . '/';
         $storage = $this->getOriginalStorage();
@@ -941,16 +955,18 @@ class MediaAdminController extends AbstractController
                 continue;
             }
 
-            if ('' !== $searchValue && !str_contains(strtolower($path), strtolower($searchValue))) {
-                continue;
-            }
-
             // the metadata of a file deleted outside of JoliMedia may remain
             if (!$storage->has($path)) {
                 continue;
             }
 
-            $medias[] = new Media($path, $storage);
+            $media = new Media($path, $storage);
+
+            if (null !== $filter && !$filter($media)) {
+                continue;
+            }
+
+            $medias[] = $media;
         }
 
         usort($medias, $sort);

@@ -115,4 +115,10 @@ class RecordingMetadataStorage implements MetadataStorageInterface
     {
         return [];
     }
+
+    #[\Override]
+    public function listSearchable(string $library): array
+    {
+        return [];
+    }
 }

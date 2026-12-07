@@ -594,6 +594,33 @@ class DoctrineMetadataStorageTest extends WebTestCase
         $this->assertSame([], $this->storage->findPathsByTag('default', 'other'));
     }
 
+    public function testListSearchableJoinsTheTextAndTheTags(): void
+    {
+        $metadata = new MediaMetadata('default', 'actu/IMG_4587.jpg');
+        $metadata->setTitle('Naïma Moutchou au CHU');
+        $metadata->setAlt('Une ministre');
+        $metadata->setCaption('Les Abymes');
+        $metadata->setCopyright('Jean Dupont');
+        $metadata->setTags(['santé', 'politique']);
+        $metadata->recordUpload('WhatsApp Image.jpeg', 'jane', new \DateTimeImmutable());
+        $this->storage->save($metadata);
+        $this->store('default', 'b.png', 'Only an alt');
+        $this->store('auto_generate', 'c.png', 'Other library');
+        $this->entityManager->clear();
+
+        QueryCounterMiddleware::reset();
+        $searchable = $this->storage->listSearchable('default');
+
+        $this->assertCount(1, QueryCounterMiddleware::getQueries());
+        $this->assertSame(['actu/IMG_4587.jpg', 'b.png'], array_keys($searchable));
+        $this->assertSame('Naïma Moutchou au CHU', $searchable['actu/IMG_4587.jpg']['title']);
+        foreach (['Une ministre', 'Les Abymes', 'Jean Dupont', 'santé', 'politique', 'WhatsApp Image.jpeg'] as $part) {
+            $this->assertStringContainsString($part, $searchable['actu/IMG_4587.jpg']['text']);
+        }
+        $this->assertStringNotContainsString('jane', $searchable['actu/IMG_4587.jpg']['text']);
+        $this->assertNull($searchable['b.png']['title']);
+    }
+
     protected static function getKernelClass(): string
     {
         return Kernel::class;
