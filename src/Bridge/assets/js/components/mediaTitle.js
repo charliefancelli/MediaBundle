@@ -54,7 +54,12 @@ const offerTitle = (previewElement, fileInfo) => {
       })
       .then((data) => {
         savedTitle = data.title ?? '';
-        input.value = savedTitle;
+
+        // the server value (trimmed) replaces the field only if nothing was typed since
+        if (input.value.trim() === title) {
+          input.value = savedTitle;
+        }
+
         setState('saved');
         document.dispatchEvent(new CustomEvent('media-titled', { detail: { path: fileInfo.mediaUrl, title: data.title ?? null } }));
       })
@@ -70,7 +75,8 @@ const offerTitle = (previewElement, fileInfo) => {
   };
 
   input.addEventListener('keydown', (event) => {
-    if ('Enter' === event.key) {
+    // Enter also validates an IME composition (accents, CJK...): only a plain Enter saves
+    if ('Enter' === event.key && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
       save();

@@ -9,7 +9,7 @@
     {{ block('body_breadcrumb') }}
     {{ block('body_content_header_wrapper') }}
 
-    <div class="gallery">
+    <div class="gallery" data-search-active="{{ search_active|default(false) ? 'true' : 'false' }}">
         {% if tag is defined and tag != '' %}
             <p class="joli-media-tag-filter" data-joli-media-tag-filter>
                 <span class="badge badge-secondary">{{ 'media.metadata.tag_filter'|trans({ '%tag%': tag }) }}</span>

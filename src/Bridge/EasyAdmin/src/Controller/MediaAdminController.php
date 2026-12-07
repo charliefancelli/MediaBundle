@@ -695,7 +695,14 @@ class MediaAdminController extends AbstractController
             throw $this->createNotFoundException('The title of the media is not enabled.');
         }
 
-        $key = Resolver::normalizePath($request->request->all('metadata_title')['key'] ?? '');
+        $rawKey = $request->request->all('metadata_title')['key'] ?? null;
+
+        // a malformed key, a key which leaves its folder or a path too long for the metadata is refused unresolved
+        if (!\is_string($rawKey) || \in_array('..', explode('/', $rawKey), true) || mb_strlen(Resolver::normalizePath($rawKey)) > MediaMetadata::PATH_MAX_LENGTH) {
+            return new JsonResponse(['error' => $this->translator->trans('media.metadata.title_failure', domain: 'JoliMediaEasyAdminBundle')], Response::HTTP_BAD_REQUEST);
+        }
+
+        $key = Resolver::normalizePath($rawKey);
         $libraryName = $this->getLibrary()->getName();
 
         // nothing is bound or read before the grant is checked
@@ -979,6 +986,7 @@ class MediaAdminController extends AbstractController
             'parent_key' => \dirname($currentKey),
             'rename_directory_form' => $this->createRenameDirectoryForm($key)->createView(),
             'search' => $searchValue,
+            'search_active' => $hasSearch,
             'tag' => $tag,
         ]));
     }
@@ -1162,15 +1170,14 @@ class MediaAdminController extends AbstractController
             return;
         }
 
+        // the metadata of a path too long cannot be stored
+        if (mb_strlen($path) > MediaMetadata::PATH_MAX_LENGTH) {
+            return;
+        }
+
         try {
-            $libraryName = $this->getLibrary()->getName();
-            $metadata = new MediaMetadata($libraryName, $path);
-            $stored = $this->metadataProvider->get($path, $libraryName);
-
-            if ($stored instanceof MediaMetadata) {
-                $metadata->copyFrom($stored);
-            }
-
+            // a new file: a row left at this path by a file deleted outside of JoliMedia is replaced, never inherited
+            $metadata = new MediaMetadata($this->getLibrary()->getName(), $path);
             // the security bundle is optional: without it, the uploader is unknown
             $uploadedBy = $this->tokenStorage?->getToken()?->getUser()?->getUserIdentifier();
             $metadata->recordUpload($originalName, $uploadedBy, new \DateTimeImmutable());
@@ -1187,7 +1194,8 @@ class MediaAdminController extends AbstractController
      */
     private function titleOffer(string $path): array
     {
-        $titleEnabled = $this->metadataProvider instanceof MetadataProvider
+        $titleEnabled = mb_strlen($path) <= MediaMetadata::PATH_MAX_LENGTH
+            && $this->metadataProvider instanceof MetadataProvider
             && $this->metadataManager instanceof MetadataManager
             && \in_array(MetadataField::Title->value, $this->metadataFields, true)
             && $this->isActionGranted(AdminAction::EDIT_METADATA, new AdminAction(libraryName: $this->getLibrary()->getName(), path: $path));

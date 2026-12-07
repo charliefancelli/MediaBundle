@@ -69,13 +69,33 @@ class MediaSearchQueryTest extends TestCase
         $this->assertFalse((new MediaSearchQuery('a'))->isEmpty());
     }
 
+    public function testOneLetterWordsDoNotWeighInTheRanking(): void
+    {
+        $query = new MediaSearchQuery("l'ile Moutchou");
+
+        // "l" is in almost every title: it must not lift a media whose title only shares it
+        $this->assertSame(1, $query->score('a.jpg', ['title' => 'Le palais', 'text' => 'Moutchou']));
+        $this->assertSame(3, $query->score('b.jpg', ['title' => 'Moutchou sur l’île', 'text' => '']));
+    }
+
+    public function testTheHaystackOfAPathIsNormalizedOnce(): void
+    {
+        $query = new MediaSearchQuery('moutchou');
+        $searchable = ['title' => 'Moutchou', 'text' => ''];
+
+        $this->assertTrue($query->matches('a.jpg', $searchable));
+        // the normalized haystack of a path is memoized: a second, different, lookup for the same path reuses it
+        $this->assertTrue($query->matches('a.jpg', ['title' => 'Other', 'text' => '']));
+        $this->assertSame(3, $query->score('a.jpg', ['title' => 'Other', 'text' => '']));
+    }
+
     public function testTheTitleWeighsTheMost(): void
     {
         $query = new MediaSearchQuery('moutchou chu');
 
         $this->assertSame(3, $query->score('a.jpg', ['title' => 'Moutchou au CHU', 'text' => '']));
-        $this->assertSame(2, $query->score('a.jpg', ['title' => 'Moutchou', 'text' => 'CHU']));
-        $this->assertSame(1, $query->score('a.jpg', ['title' => null, 'text' => 'Moutchou CHU']));
+        $this->assertSame(2, $query->score('b.jpg', ['title' => 'Moutchou', 'text' => 'CHU']));
+        $this->assertSame(1, $query->score('c.jpg', ['title' => null, 'text' => 'Moutchou CHU']));
         $this->assertSame(0, $query->score('moutchou/chu.jpg', null));
     }
 }

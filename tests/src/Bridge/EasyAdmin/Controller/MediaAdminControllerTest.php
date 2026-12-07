@@ -35,6 +35,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Console\Input\StringInput;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
@@ -936,6 +937,7 @@ class MediaAdminControllerTest extends WebTestCase
             '_token' => 'invalid',
         ]]);
         $this->assertResponseStatusCodeSame(400);
+        $this->assertNull($this->getMetadataOf($path)?->getTitle());
 
         $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
             'key' => $path,
@@ -943,6 +945,18 @@ class MediaAdminControllerTest extends WebTestCase
             '_token' => $response['titleToken'],
         ]]);
         $this->assertResponseStatusCodeSame(400);
+        $this->assertNull($this->getMetadataOf($path)?->getTitle());
+
+        // a malformed key, or one which leaves its folder, is refused without being resolved
+        foreach ([['x'], 'sub/folder/../folder/bad-token.png', '../bad-token.png'] as $key) {
+            $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
+                'key' => $key,
+                'title' => 'A title',
+                '_token' => $response['titleToken'],
+            ]]);
+            $this->assertResponseStatusCodeSame(400, var_export($key, true));
+        }
+        $this->assertNull($this->getMetadataOf($path)?->getTitle());
 
         $this->client->request(Request::METHOD_POST, $response['titleUrl'], ['metadata_title' => [
             'key' => 'sub/folder/missing.png',
@@ -965,6 +979,65 @@ class MediaAdminControllerTest extends WebTestCase
             '_token' => $response['titleToken'],
         ]]);
         $this->assertResponseStatusCodeSame(403);
+        $this->assertNull($this->getMetadataOf($path)?->getTitle());
+    }
+
+    public function testANewUploadDoesNotInheritTheMetadataOfAFileDeletedOutsideOfTheLibrary(): void
+    {
+        $path = 'sub/folder/reused-name.png';
+        $stale = new MediaMetadata('default', $path);
+        $stale->setTitle('An old title');
+        $stale->setAlt('An old alt');
+        $storage = static::getContainer()->get('test.joli_media.metadata.storage');
+        \assert($storage instanceof MetadataStorageInterface);
+        $storage->save($stale);
+
+        $this->uploadFile('sub/folder', 'reused-name.png');
+        $this->uploadedPaths[] = $path;
+
+        $metadata = $this->getMetadataOf($path);
+        $this->assertSame('reused-name.png', $metadata?->getOriginalName());
+        $this->assertNull($metadata->getTitle());
+        $this->assertNull($metadata->getAlt());
+    }
+
+    public function testATooLongPathIsOfferedNoTitle(): void
+    {
+        $directory = str_repeat('d', 120) . '/' . str_repeat('e', 120);
+        $name = str_repeat('f', 30) . '.png';
+        $path = $directory . '/' . $name;
+        $originalStorage = $this->service('joli_media.library_container', LibraryContainer::class)->getDefault()->getOriginalStorage();
+        $originalStorage->createDirectory($directory);
+
+        try {
+            $response = $this->uploadFile($directory, $name);
+
+            $this->assertSame($path, $response['mediaUrl']);
+            $this->assertArrayNotHasKey('titleUrl', $response);
+            $this->assertNotInstanceOf(MediaMetadata::class, $this->getMetadataOf($path));
+        } finally {
+            // the deletion listeners refuse such a path: the files are removed from the disk
+            $projectDir = static::getContainer()->getParameter('kernel.project_dir');
+            \assert(\is_string($projectDir));
+            (new Filesystem())->remove($projectDir . '/public/media/original/' . str_repeat('d', 120));
+        }
+
+        $offer = $this->uploadFile('sub/folder', 'long-path-offer.png');
+        $this->uploadedPaths[] = 'sub/folder/long-path-offer.png';
+        $this->client->request(Request::METHOD_POST, $offer['titleUrl'], ['metadata_title' => [
+            'key' => $path,
+            'title' => 'A title',
+            '_token' => $offer['titleToken'],
+        ]]);
+        $this->assertResponseStatusCodeSame(400);
+    }
+
+    public function testAPunctuationOnlyQueryIsNoSearch(): void
+    {
+        $crawler = $this->client->request(Request::METHOD_GET, '/admin/media/explore?query=' . rawurlencode(" ' - "));
+
+        $this->assertResponseIsSuccessful();
+        $this->assertSame('false', $crawler->filter('[data-search-active]')->attr('data-search-active'));
     }
 
     public function testUploadAtRoot(): void
@@ -1368,6 +1441,15 @@ class MediaAdminControllerTest extends WebTestCase
         $this->assertSame('Stored caption', $metadata->getCaption());
         $this->assertSame('Stored copyright', $metadata->getCopyright());
         $this->assertSame(['stored'], $metadata->getTags());
+    }
+
+    private function getMetadataOf(string $path): ?MediaMetadata
+    {
+        $provider = static::getContainer()->get('joli_media.metadata.provider');
+        \assert($provider instanceof MetadataProvider);
+        $provider->reset();
+
+        return $provider->get($path, 'default');
     }
 
     private function getMetadata(): ?MediaMetadata
